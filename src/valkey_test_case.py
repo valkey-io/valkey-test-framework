@@ -357,6 +357,24 @@ class ValkeyServerHandle(object):
             timeout=TEST_MAX_WAIT_TIME_SECONDS,
         )
 
+    def wait_for_aof_rewrite(self, client=None):
+        """Wait until no AOF rewrite is running or scheduled, failing if the last rewrite did not succeed"""
+        if client is None:
+            client = self.client
+
+        def no_rewrite_pending():
+            persistence = client.info("persistence")
+            return (
+                persistence["aof_rewrite_in_progress"] == 0
+                and persistence["aof_rewrite_scheduled"] == 0
+            )
+
+        try:
+            wait_for_true(no_rewrite_pending, timeout=TEST_MAX_WAIT_TIME_SECONDS)
+        except WaitTimeout:
+            raise RuntimeError("AOF rewrite failed to complete in time")
+        assert client.info("persistence")["aof_last_bgrewrite_status"] == "ok"
+
     def is_rdb_done_loading(self):
         if self.external_mode:
             info = self.client.info()
@@ -720,6 +738,22 @@ class ReplicationTestCase(ValkeyTestCase):
                 value,
                 timeout=TEST_MAX_WAIT_TIME_SECONDS,
             )
+
+    def wait_for_replica_offset(self, replica, primary_client=None):
+        """
+        Wait until the replica has applied everything the primary has propagated so far.
+        A primary link that is up does not show this: see waitForReplicaToSyncUp.
+        """
+        if primary_client is None:
+            primary_client = self.client
+        primary_offset = primary_client.info(section="replication")[
+            "master_repl_offset"
+        ]
+        wait_for_true(
+            lambda: replica.client.info(section="replication")["slave_repl_offset"]
+            >= primary_offset,
+            timeout=TEST_MAX_WAIT_TIME_SECONDS,
+        )
 
     def waitForReplicaOffsetToSyncUp(self, primary, replica):
         pinfo = primary.info(section="replication")["master_repl_offset"]
