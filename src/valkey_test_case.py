@@ -357,7 +357,7 @@ class ValkeyServerHandle(object):
             timeout=TEST_MAX_WAIT_TIME_SECONDS,
         )
 
-    def wait_for_aof_rewrite(self, client=None):
+    def wait_for_aof_rewrite_done(self, client=None):
         """Wait until no AOF rewrite is running or scheduled, failing if the last rewrite did not succeed"""
         if client is None:
             client = self.client
@@ -423,6 +423,10 @@ class ValkeyServerHandle(object):
             raise RuntimeError("{} not support".format(action))
 
     def wait_for_action_done(self, action, client=None):
+        """
+        For AOF_REWRITE this returns once a rewrite is in progress.
+        To wait for the rewrite to finish, use wait_for_aof_rewrite_done.
+        """
         if client is None:
             client = self.client
         try:
@@ -739,26 +743,15 @@ class ReplicationTestCase(ValkeyTestCase):
                 timeout=TEST_MAX_WAIT_TIME_SECONDS,
             )
 
-    def wait_for_replica_offset(self, replica, primary_client=None):
+    def waitForReplicaOffsetToSyncUp(self, primary, replica):
         """
         Wait until the replica has applied everything the primary has propagated so far.
         A primary link that is up does not show this: see waitForReplicaToSyncUp.
+        `primary` is a client of the primary, `replica` is the replica's server handle.
         """
-        if primary_client is None:
-            primary_client = self.client
-        primary_offset = primary_client.info(section="replication")[
-            "master_repl_offset"
-        ]
+        primary_offset = primary.info(section="replication")["master_repl_offset"]
         wait_for_true(
             lambda: replica.client.info(section="replication")["slave_repl_offset"]
             >= primary_offset,
-            timeout=TEST_MAX_WAIT_TIME_SECONDS,
-        )
-
-    def waitForReplicaOffsetToSyncUp(self, primary, replica):
-        pinfo = primary.info(section="replication")["master_repl_offset"]
-        wait_for_equal(
-            lambda: replica.client.info(section="replication")["slave_repl_offset"],
-            pinfo.get_primary_repl_offset(),
             timeout=TEST_MAX_WAIT_TIME_SECONDS,
         )
